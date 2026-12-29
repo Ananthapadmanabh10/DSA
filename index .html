@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary Search Tree Visualizer</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f7;--panel:#fff;--ink:#14233b;--mute:#5b6980;--line:#8fa0ba;--mid:#f2b705;--ok:#17854b}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a2c;--panel:#19263d;--ink:#e8eef8;--mute:#9fadc4;--line:#5a6d92;--ok:#2aa866}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:24px 16px}
+h1{margin:0 0 4px}
+p{margin:0 0 16px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+input,button{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+input{width:130px}
+button{cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--mid);outline-offset:2px}
+#msg,#view{background:var(--panel);border-radius:8px;padding:12px 16px;margin-bottom:12px}
+#msg{min-height:74px;font-weight:600}
+#view{overflow:auto;min-height:320px}
+svg{display:block;margin:auto}
+line{stroke:var(--line);stroke-width:2}
+circle{fill:var(--panel);stroke:var(--line);stroke-width:2;transition:fill .25s}
+text{fill:var(--ink);font-weight:700;text-anchor:middle;dominant-baseline:central}
+.on circle{fill:var(--mid)}
+.ok circle{fill:var(--ok)}
+.on text{fill:#14233b}
+.ok text{fill:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>Binary search tree</h1>
+<p>Smaller values go to the left of a node, larger values go to the right.</p>
+
+<div class="row">
+  <input id="num" type="number" placeholder="Value" aria-label="Value">
+  <button data-op="insert">Insert</button>
+  <button data-op="search">Search</button>
+  <button data-op="remove">Delete</button>
+  <button data-op="random">Random tree</button>
+  <button data-op="clear">Clear</button>
+</div>
+<div class="row">
+  <button data-op="inorder">In-order</button>
+  <button data-op="preorder">Pre-order</button>
+  <button data-op="postorder">Post-order</button>
+</div>
+
+<div id="msg" aria-live="polite">Enter a value, then choose Insert, Search or Delete.</div>
+<div id="view"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const wait = () => new Promise(r => setTimeout(r, 600));
+let root = null, busy = false;
+const say = t => $('msg').textContent = t;
+const make = v => ({v, left: null, right: null});
+
+function draw(active, good) {
+  let col = 0, depth = 0, edges = '', nodes = '';
+  const pos = new Map();
+  (function place(n, d) {
+    if (!n) return;
+    place(n.left, d + 1);
+    pos.set(n, [30 + col++ * 46, 30 + d * 70]);
+    depth = Math.max(depth, d);
+    place(n.right, d + 1);
+  })(root, 0);
+  for (const [n, [x, y]] of pos) {
+    for (const c of [n.left, n.right]) if (c) {
+      const [cx, cy] = pos.get(c);
+      edges += `<line x1="${x}" y1="${y}" x2="${cx}" y2="${cy}"/>`;
+    }
+    const cls = n === good ? 'ok' : n === active ? 'on' : '';
+    nodes += `<g class="${cls}"><circle cx="${x}" cy="${y}" r="21"/><text x="${x}" y="${y}">${n.v}</text></g>`;
+  }
+  const w = col * 46 + 14, h = depth * 70 + 60;
+  $('view').innerHTML = col ? `<svg width="${w}" height="${h}">${edges}${nodes}</svg>` : '<p>The tree is empty. Insert a value to start.</p>';
+}
+
+// Walks from the root towards v, highlighting each node visited
+async function walk(v) {
+  let n = root, parent = null;
+  while (n) {
+    draw(n);
+    if (v === n.v) break;
+    say(`${v} ${v < n.v ? '<' : '>'} ${n.v}, so go ${v < n.v ? 'left' : 'right'}.`);
+    await wait();
+    parent = n;
+    n = v < n.v ? n.left : n.right;
+  }
+  return [n, parent];
+}
+
+function replace(parent, node, child) {
+  if (!parent) root = child;
+  else if (parent.left === node) parent.left = child;
+  else parent.right = child;
+}
+
+const ops = {
+  async insert(v) {
+    const [found, parent] = await walk(v);
+    if (found) return say(`${v} is already in the tree. Duplicates are not added.`);
+    const node = make(v);
+    if (!parent) root = node;
+    else parent[v < parent.v ? 'left' : 'right'] = node;
+    draw(null, node);
+    say(`Inserted ${v}${parent ? ` as the ${v < parent.v ? 'left' : 'right'} child of ${parent.v}` : ' as the root'}.`);
+  },
+  async search(v) {
+    const [found] = await walk(v);
+    draw(null, found);
+    say(found ? `Found ${v}.` : `${v} is not in the tree.`);
+  },
+  async remove(v) {
+    let [node, parent] = await walk(v);
+    if (!node) { draw(); return say(`${v} is not in the tree.`); }
+    let note = `Deleted ${v}.`;
+    if (node.left && node.right) {
+      let sp = node, s = node.right;
+      while (s.left) { sp = s; s = s.left; }
+      draw(s, node);
+      say(`${v} has two children. Replace it with its in-order successor, ${s.v}.`);
+      await wait(); await wait();
+      note += ` ${s.v} took its place.`;
+      node.v = s.v;
+      node = s; parent = sp;
+    }
+    replace(parent, node, node.left || node.right);
+    draw();
+    say(note);
+  },
+  random() {
+    root = null;
+    const set = new Set();
+    while (set.size < 10) set.add(Math.floor(Math.random() * 99) + 1);
+    for (const v of set) {
+      if (!root) { root = make(v); continue; }
+      let n = root;
+      while (true) {
+        const side = v < n.v ? 'left' : 'right';
+        if (!n[side]) { n[side] = make(v); break; }
+        n = n[side];
+      }
+    }
+    draw();
+    say(`Inserted in this order: ${[...set].join(', ')}.`);
+  },
+  clear() { root = null; draw(); say('Tree cleared.'); }
+};
+
+async function traverse(type) {
+  if (!root) return say('The tree is empty.');
+  const order = [];
+  (function go(n) {
+    if (!n) return;
+    if (type === 'preorder') order.push(n);
+    go(n.left);
+    if (type === 'inorder') order.push(n);
+    go(n.right);
+    if (type === 'postorder') order.push(n);
+  })(root);
+  const seen = [];
+  for (const n of order) {
+    draw(n);
+    seen.push(n.v);
+    say(`Visited: ${seen.join(', ')}`);
+    await wait();
+  }
+  draw();
+}
+
+async function run(op) {
+  if (busy) return;
+  const needsValue = ['insert', 'search', 'remove'].includes(op);
+  const raw = $('num').value;
+  if (needsValue && raw === '') return say('Enter a value first.');
+  const v = Number(raw);
+  if (needsValue && (!Number.isInteger(v) || Math.abs(v) > 9999)) return say('Use a whole number from -9999 to 9999.');
+  busy = true;
+  document.querySelectorAll('button').forEach(b => b.disabled = true);
+  if (ops[op]) await ops[op](v);
+  else await traverse(op);
+  document.querySelectorAll('button').forEach(b => b.disabled = false);
+  busy = false;
+  if (needsValue) { $('num').value = ''; $('num').focus(); }
+}
+
+document.querySelectorAll('button').forEach(b => b.onclick = () => run(b.dataset.op));
+$('num').onkeydown = e => { if (e.key === 'Enter') run('insert'); };
+ops.random();
+</script>
+</body>
+</html>
