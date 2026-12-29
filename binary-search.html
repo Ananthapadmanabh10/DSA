@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary Search Visualizer</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f7;--panel:#fff;--ink:#14233b;--mute:#5b6980;--line:#c3cddc;--low:#1769aa;--high:#8a3ffc;--mid:#f2b705;--ok:#17854b}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a2c;--panel:#19263d;--ink:#e8eef8;--mute:#9fadc4;--line:#354564;--low:#59b0f0;--high:#b58cff;--ok:#43c983}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:24px 16px}
+h1{margin:0 0 4px;font-size:2rem}
+p{margin:0 0 16px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+input,button{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+input[type=number]{width:110px}
+#list{flex:1;min-width:220px}
+button{cursor:pointer}
+button.main{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--mid);outline-offset:2px}
+#array{display:flex;flex-wrap:wrap;gap:6px;margin:24px 0}
+.cell{width:56px;text-align:center}
+.tag{height:20px;font-size:.75rem;font-weight:700}
+.box{padding:12px 0;background:var(--panel);border:2px solid var(--line);border-radius:6px;font-weight:700;transition:.25s}
+.idx{font-size:.75rem;color:var(--mute)}
+.out{opacity:.25}
+.mid .box{background:var(--mid);border-color:var(--mid);color:#14233b;transform:translateY(-6px)}
+.found .box{background:var(--ok);border-color:var(--ok);color:#fff}
+#msg,#log{background:var(--panel);border-radius:8px;padding:12px 16px}
+#msg{min-height:74px;font-weight:600}
+#log{padding-left:36px;min-height:48px}
+pre{background:var(--panel);padding:12px;border-radius:8px;overflow-x:auto}
+pre span{display:block;padding:0 6px}
+pre .on{background:var(--mid);color:#14233b}
+</style>
+</head>
+<body>
+<main>
+<h1>Binary search</h1>
+<p>Each step checks the middle value of a sorted list and throws away the half that cannot contain the target.</p>
+
+<div class="row">
+  <label for="list">Numbers</label>
+  <input id="list" value="3, 8, 12, 17, 21, 29, 34, 42, 50, 63, 71, 85, 96">
+  <button id="load">Load list</button>
+  <button id="rand">Random list</button>
+</div>
+<div class="row">
+  <label for="target">Target</label>
+  <input id="target" type="number" value="63">
+  <button id="step" class="main">Next step</button>
+  <button id="play">Play</button>
+  <button id="reset">Reset</button>
+  <label for="speed">Speed</label>
+  <input id="speed" type="range" min="1" max="5" value="3">
+</div>
+
+<div id="array"></div>
+<div id="msg" aria-live="polite"></div>
+
+<h2>Code</h2>
+<pre><span>low = 0; high = n - 1;</span><span>while (low <= high) {</span><span>  mid = Math.floor((low + high) / 2);</span><span>  if (a[mid] === target) return mid;</span><span>  if (a[mid] < target) low = mid + 1;</span><span>  else high = mid - 1;</span><span>}</span><span>return -1;</span></pre>
+
+<h2>Steps taken</h2>
+<ol id="log"></ol>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let a = [], low, high, mid, done, found, target, timer = null;
+
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  $('play').textContent = 'Play';
+}
+
+function lines(n) {
+  document.querySelectorAll('pre span').forEach((s, i) => s.classList.toggle('on', i === n));
+}
+
+function draw() {
+  $('array').innerHTML = a.map((v, i) => {
+    const tags = [i === low && '<span style="color:var(--low)">L</span>',
+                  i === mid && 'M',
+                  i === high && '<span style="color:var(--high)">H</span>'].filter(Boolean).join(' ');
+    let c = 'cell';
+    if (i === found) c += ' found';
+    else if (i === mid) c += ' mid';
+    if (i < low || i > high) c += ' out';
+    return `<div class="${c}"><div class="tag">${tags}</div><div class="box">${v}</div><div class="idx">${i}</div></div>`;
+  }).join('');
+}
+
+function reset() {
+  stop();
+  low = 0; high = a.length - 1; mid = found = -1;
+  target = $('target').value.trim() === '' ? NaN : Number($('target').value);
+  done = Number.isNaN(target);
+  $('log').innerHTML = '';
+  $('msg').textContent = done ? 'Enter a target number to search for.' :
+    `Searching for ${target} among ${a.length} numbers. Press Next step or Play.`;
+  $('step').disabled = $('play').disabled = done;
+  lines(0);
+  draw();
+}
+
+function step() {
+  if (done) return;
+  let text;
+  if (low > high) {
+    mid = -1;
+    text = `${target} is not in the list: low has passed high.`;
+    done = true;
+    lines(7);
+  } else {
+    mid = Math.floor((low + high) / 2);
+    const v = a[mid];
+    text = `mid = floor((${low} + ${high}) / 2) = ${mid}, value ${v}. `;
+    if (v === target) {
+      found = mid; done = true;
+      text += `Found ${target} at index ${mid}.`;
+      lines(3);
+    } else if (v < target) {
+      text += `${v} < ${target}, so search the right half.`;
+      low = mid + 1;
+      lines(4);
+    } else {
+      text += `${v} > ${target}, so search the left half.`;
+      high = mid - 1;
+      lines(5);
+    }
+  }
+  $('msg').textContent = text;
+  $('log').insertAdjacentHTML('beforeend', `<li>${text}</li>`);
+  draw();
+  if (done) {
+    stop();
+    $('step').disabled = $('play').disabled = true;
+  }
+}
+
+function load() {
+  const nums = $('list').value.split(/[\s,]+/).filter(Boolean).map(Number);
+  if (!nums.length || nums.length > 40 || !nums.every(Number.isFinite)) {
+    stop();
+    $('msg').textContent = 'Enter 1 to 40 numbers, separated by commas.';
+    return;
+  }
+  a = nums.sort((x, y) => x - y);
+  $('list').value = a.join(', ');
+  reset();
+}
+
+function play() {
+  if (timer) return stop();
+  $('play').textContent = 'Pause';
+  step();
+  if (!done) timer = setInterval(step, 2400 - $('speed').value * 400);
+}
+
+$('load').onclick = load;
+$('rand').onclick = () => {
+  const set = new Set();
+  while (set.size < 15) set.add(Math.floor(Math.random() * 99) + 1);
+  const nums = [...set];
+  $('list').value = nums.join(', ');
+  $('target').value = nums[Math.floor(Math.random() * nums.length)];
+  load();
+};
+$('step').onclick = () => { stop(); step(); };
+$('play').onclick = play;
+$('reset').onclick = reset;
+$('target').oninput = reset;
+$('speed').oninput = () => { if (timer) { clearInterval(timer); timer = setInterval(step, 2400 - $('speed').value * 400); } };
+load();
+</script>
+</body>
+</html>
